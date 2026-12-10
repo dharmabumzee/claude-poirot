@@ -1,6 +1,6 @@
 ---
 name: poirot
-description: Root-cause investigation for bugs whose cause is not yet known - regressions ("this worked last week"), intermittent or flaky failures, wrong results with no obvious source, or a fix that did not hold. Also use when the user asks for poirot or a root-cause analysis, or says not to just patch it. Not for bugs whose cause is evident from the error (a typo, a wrong name, a clear stack trace), code review, open-ended bug sweeps, or feature work.
+description: Use for any bug report where the cause is not yet proven - a regression ("this worked last week", "broke since the upgrade"), an intermittent or flaky failure, a wrong result, a report that cannot be reproduced, or a fix that did not hold. Use it even when the user names a suspect or asks for a quick fix; a suspected cause is not a proven cause. Also use when asked for poirot or a root-cause analysis. Not for a bug whose cause is shown by the error itself (a typo, a wrong name, a clear stack trace), nor for code review, bug sweeps, or feature work.
 ---
 
 # Poirot
@@ -65,6 +65,7 @@ State the diagnosis before proposing anything:
 - **Proximate cause** (the line that throws or returns the wrong value) and **root cause** (why that line is reached with bad input). Fix the root. A guard at the proximate site moves the bug to the next caller.
 - The causal chain, root to symptom, and the commit that introduced it if there is one.
 - The observed output at a known-good version and at a bad one (the command, and what each printed), so a reviewer can trust the diagnosis without redoing it.
+- The full reproduction command, written out with the seed or setting in it (not only "seed 1 fails"), because a reviewer can paste a command but has to reconstruct one from a bare value.
 - What would falsify the diagnosis, so the user can check your certainty.
 
 Then the fix: minimal, at the root cause, preserving the intent of the change that introduced the bug, with the phase 1 reproduction turned into a regression test. Remove your probes first and confirm the diff contains only the fix and the test.

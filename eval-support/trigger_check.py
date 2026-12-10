@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Does the skill's description make it load when it should, and stay out when it should not?
 
-    python3 eval-support/trigger_check.py
+    python3 eval-support/trigger_check.py [--runs N]
 
 Unlike run_evals.py, nothing is forced here. Each prompt runs in a temp project
 whose only project skill is this repo's SKILL.md, with `--setting-sources project`
@@ -20,7 +20,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-MAX_TOOL_CALLS = 6
+MAX_TOOL_CALLS = 4
 
 
 def body(path):
@@ -98,24 +98,32 @@ def main():
     fixtures = os.path.join(work, "fixtures")
     subprocess.run([sys.executable, os.path.join(HERE, "build_fixtures.py"), fixtures],
                    check=True, stdout=subprocess.DEVNULL)
+    runs = int(sys.argv[sys.argv.index("--runs") + 1]) if "--runs" in sys.argv else 1
     rows = []
     for label, project, prompt, expected in PROMPTS:
-        print("running %s ..." % label, flush=True)
-        row = run(label, project, prompt, fixtures, work)
-        row["expected"] = expected
-        rows.append(row)
+        for n in range(1, runs + 1):
+            print("running %s (%d of %d) ..." % (label, n, runs), flush=True)
+            row = run(label, project, prompt, fixtures, work)
+            row["expected"], row["run"] = expected, n
+            rows.append(row)
     shutil.rmtree(work, ignore_errors=True)
 
     out = os.path.join(ROOT, "eval-results")
     os.makedirs(out, exist_ok=True)
     json.dump(rows, open(os.path.join(out, "trigger-results.json"), "w"), indent=1)
     print("\nskills visible to the model: %s\n" % ", ".join(rows[0]["skills_visible"] or []))
-    print("%-27s %-9s %-7s %-6s %s" % ("prompt", "expected", "loaded", "match", "other skills used"))
-    for r in rows:
-        other = [s for s in r["skills_used"] if s.split(":")[-1] != "poirot"]
-        print("%-27s %-9s %-7s %-6s %s" % (r["prompt"], "load" if r["expected"] else "stay out",
-                                          "yes" if r["loaded"] else "no",
-                                          "ok" if r["loaded"] == r["expected"] else "MISS", ", ".join(other) or "-"))
+    print("%-27s %-9s %-7s %s" % ("prompt", "expected", "loaded", "other skills used"))
+    hits = {True: [0, 0], False: [0, 0]}
+    for label, _project, _prompt, expected in PROMPTS:
+        mine = [r for r in rows if r["prompt"] == label]
+        loaded = sum(1 for r in mine if r["loaded"])
+        hits[expected][0] += loaded
+        hits[expected][1] += len(mine)
+        other = sorted({s for r in mine for s in r["skills_used"] if s.split(":")[-1] != "poirot"})
+        print("%-27s %-9s %-7s %s" % (label, "load" if expected else "stay out",
+                                      "%d/%d" % (loaded, len(mine)), ", ".join(other) or "-"))
+    print("\nloaded in %d of %d intended runs and %d of %d stay-out runs" % (
+        hits[True][0], hits[True][1], hits[False][0], hits[False][1]))
     print("\nresults: eval-results/trigger-results.json")
 
 

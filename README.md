@@ -88,7 +88,7 @@ Measured on Claude Fable 5.2 in December 2026, against the same model with no sk
 
 The sample is small and the fixtures are synthetic, so the direction is credible and the numbers are not. The cases are in `evals/`; `eval-support/` builds the fixture repos and holds the hidden checks.
 
-[evals/COMPARISON.md](evals/COMPARISON.md) compares poirot with two other debugging skills: every configuration fixed every bug, poirot and one of the others met every evidence assertion, and with skill discovery on poirot stayed out of all five prompts it should but loaded for only one of the three bug reports it is written for.
+[evals/COMPARISON.md](evals/COMPARISON.md) compares poirot with two other debugging skills: every configuration fixed every bug, poirot and one of the others met every evidence assertion, and with skill discovery on, the current description loaded poirot in 9 of 9 runs on bug reports it is written for and in 0 of 15 runs on prompts it should stay out of.
 
 ## Run the benchmark yourself
 

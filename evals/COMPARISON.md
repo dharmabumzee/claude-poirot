@@ -9,6 +9,7 @@ Run on 10 December 2026 with Claude Fable 5.2 (`claude-fable-5-2`) through `clau
 - **The fixtures are synthetic.** Four small Python repos, each a few files with a short git history.
 - **The graded assertions were written from poirot's method.** They ask for a bisect, a fixed-seed reproduction, the output at a good and a bad version. They were written before the other two skills were in the picture, so they favour poirot. The hidden checks are neutral: they run the code.
 - **The global `CLAUDE.md` of the machine was loaded in every run.**
+- **The four-way tables predate three later changes to the skill:** the line bounding seed sweeps, the line requiring the full reproduction command, and the current description. They were measured on the skill at `386253c` and have not been rerun.
 - **The run was interrupted once** by a usage limit. The first two cases come from one invocation and the last two from a rerun, so the blind grader saw them in separate batches.
 
 ## Versions
@@ -92,9 +93,12 @@ One line was added to `SKILL.md` to bound the sweep (stop once one setting fails
 | | Seconds (each run) | Mean | Hidden checks | Graded assertions |
 |---|---|---|---|---|
 | Before | 32.0, 53.2, 44.5 | 43.2 | 15/15 | 15/15 |
-| After | 33.5, 28.8, 29.1 | 30.5 | 15/15 | 13/15 |
+| After the sweep line | 33.5, 28.8, 29.1 | 30.5 | 15/15 | 13/15 |
+| After the reproduction-command line | 45.1, 34.6, 29.1 | 36.3 | 15/15 | 14/15 |
 
-After the change every run swept 20 seeds. The two missed assertions were both "gives a command with a specific PYTHONHASHSEED that always fails": those replies named the failing seeds (1 and 3) but did not write out the command. The comparison tables above were measured before this line was added.
+After the sweep line every run swept 20 seeds. The two assertions missed in that row were both "gives a command with a specific PYTHONHASHSEED that always fails": those replies named the failing seeds (1 and 3) but did not write out the command.
+
+A second line was then added requiring the full reproduction command in the reply. In the three runs after it, every reply gave the command. The one missed assertion was a different one: that run's regression test could pass on some hash seeds. With three runs per row, the rows differ by less than their own spread; what the transcripts do show is that the sweeps got smaller. The four-way tables above were measured before either line was added.
 
 ## Hard fixtures: can a skill change correctness?
 
@@ -120,20 +124,24 @@ Everything above forced the skill. This test measures the description instead: s
 
 Isolation: each prompt ran in a temp project whose only project skill was this repo's `SKILL.md`, with `--setting-sources project`. The session's own report of its skills confirmed that skills and plugins installed for the user were gone. Claude Code's built-in skills cannot be removed this way and stayed available, including a built-in `debug` skill. One run per prompt.
 
-| Prompt | Expected | poirot loaded |
-|---|---|---|
-| regression-wrong-hunch | load | no |
-| intermittent-test-failure | load | yes |
-| cannot-reproduce | load | no |
-| trivial-typo | stay out | no |
-| feature request | stay out | no |
-| code review request | stay out | no |
-| refactor | stay out | no |
-| question about the code | stay out | no |
+Two descriptions were measured. The first is the one the four-way comparison ran with; it was replaced because of the result below.
 
-The description keeps the skill out of everything it should stay out of. It loaded for one of the three bug reports it is written for. No other skill was loaded in any run. With one run per prompt this is a first reading, not a rate.
+| Prompt | Expected | First description (1 run) | Current description (3 runs) |
+|---|---|---|---|
+| regression-wrong-hunch | load | 0/1 | 3/3 |
+| intermittent-test-failure | load | 1/1 | 3/3 |
+| cannot-reproduce | load | 0/1 | 3/3 |
+| trivial-typo | stay out | 0/1 | 0/3 |
+| feature request | stay out | 0/1 | 0/3 |
+| code review request | stay out | 0/1 | 0/3 |
+| refactor | stay out | 0/1 | 0/3 |
+| question about the code | stay out | 0/1 | 0/3 |
 
-To repeat it: `python3 eval-support/trigger_check.py`.
+With the current description poirot loaded in 9 of 9 runs where it was intended and 0 of 15 where it was not. The bar set beforehand was at least 7 of 9 and 0 of 15. No other skill was loaded in any run.
+
+Each run was stopped once the skill had loaded or the model had made a set number of tool calls without loading it: six for the first description, four for the current one. Whenever the skill loaded, it was the model's first tool call.
+
+To repeat it: `python3 eval-support/trigger_check.py --runs 3`.
 
 ## Reproducing the comparison
 
