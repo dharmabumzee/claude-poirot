@@ -88,9 +88,13 @@ def claude(prompt, cwd, model, tools):
         data = {"result": "", "is_error": True, "error": (proc.stderr or proc.stdout)[-2000:]}
     usage = data.get("usage") or {}
     tokens = sum(v for k, v in usage.items() if k.endswith("_tokens") and isinstance(v, int))
+    error = data.get("error") if data.get("is_error") else None
+    if not tokens:
+        # no tokens means the model never ran (usage limit, not logged in, CLI failure)
+        error = error or data.get("result") or "no model output"
     return {
         "reply": data.get("result") or "",
-        "error": data.get("error") if data.get("is_error") else None,
+        "error": error,
         "seconds": round(data.get("duration_ms", (time.time() - started) * 1000) / 1000, 1),
         "tokens": tokens,
         "cost_usd": data.get("total_cost_usd"),
@@ -201,6 +205,8 @@ def main():
             for run in range(1, args.runs + 1):
                 print("running %s / %s / run %d ..." % (case, config, run), flush=True)
                 case_rows.append(run_case(case, config, skill, run, fixtures, work, out, args.model))
+                if case_rows[-1]["error"]:
+                    sys.exit("stopped: the model call failed (%s)" % str(case_rows[-1]["error"])[:200])
         if args.grade:
             print("grading %s ..." % case, flush=True)
             tokens, cost = grade(case, case_rows, work, args.model)
