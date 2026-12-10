@@ -5,6 +5,12 @@
     python3 eval-support/run_evals.py --runs 2
     python3 eval-support/run_evals.py --case trivial-typo
     python3 eval-support/run_evals.py --grade         # adds the blind grader (costs tokens)
+    python3 eval-support/run_evals.py --skill PATH/TO/SKILL.md   # benchmark another skill
+
+--skill can be repeated to compare several skills in one run. Each is forced the
+same way: its directory is copied next to the fixture repo and the prompt tells
+the model to read it. If a skill refers to other skills, append their
+directories with "+": --skill a/SKILL.md+b/other-skill+c/another-skill
 
 Needs python3, git and the `claude` CLI (logged in) on PATH. Every run is a real,
 billed model call. Fixture repos are built and worked on in a temp directory;
@@ -29,8 +35,8 @@ PROJECT = {
     "trivial-typo": "mailq",
     "cannot-reproduce": "csvexport",
 }
-CONFIGS = ("without_skill", "with_skill")
-SKILL_LINE = "Use the skill at ./poirot/SKILL.md for this: read it first and follow it.\n\n"
+SKILL_LINE = "Use the skill at ./skills/%s/SKILL.md for this: read it first and follow it.%s\n\n"
+EXTRA_LINE = " Other skills it refers to are under ./skills/ too."
 TOOLS = ["Read", "Edit", "Write", "Bash", "Glob", "Grep"]
 
 
@@ -40,6 +46,28 @@ def body(path):
     if text.startswith("---"):
         text = text.split("---", 2)[2]
     return text.strip()
+
+
+def parse_skill(spec):
+    """'PATH/SKILL.md[+DIR...]' -> {name, path, extras}; name comes from the frontmatter."""
+    path, *extras = spec.split("+")
+    path = os.path.abspath(path)
+    match = re.search(r"^name:\s*(\S+)", open(path).read(), re.M)
+    name = match.group(1) if match else os.path.basename(os.path.dirname(path))
+    return {"name": name, "path": path, "extras": [os.path.abspath(e) for e in extras]}
+
+
+def place_skill(skill, rd):
+    dest = os.path.join(rd, "skills", skill["name"])
+    src = os.path.dirname(skill["path"])
+    if os.path.samefile(src, ROOT):
+        # this repo's own skill: copy the one file, never the evals or hidden checks
+        os.makedirs(dest)
+        shutil.copy(skill["path"], os.path.join(dest, "SKILL.md"))
+    else:
+        shutil.copytree(src, dest)
+    for extra in skill["extras"]:
+        shutil.copytree(extra, os.path.join(rd, "skills", os.path.basename(extra.rstrip("/"))))
 
 
 def claude(prompt, cwd, model, tools):
@@ -69,16 +97,15 @@ def claude(prompt, cwd, model, tools):
     }
 
 
-def run_case(case, config, run, fixtures, work, out, model):
+def run_case(case, config, skill, run, fixtures, work, out, model):
     project = PROJECT[case]
     rd = tempfile.mkdtemp(prefix="t", dir=work)
     repo = os.path.join(rd, project)
     shutil.copytree(os.path.join(fixtures, project), repo, symlinks=True)
     prompt = body(os.path.join(ROOT, "evals", case, "prompt.md"))
-    if config == "with_skill":
-        os.makedirs(os.path.join(rd, "poirot"))
-        shutil.copy(os.path.join(ROOT, "SKILL.md"), os.path.join(rd, "poirot", "SKILL.md"))
-        prompt = SKILL_LINE + prompt
+    if skill:
+        place_skill(skill, rd)
+        prompt = SKILL_LINE % (skill["name"], EXTRA_LINE if skill["extras"] else "") + prompt
     res = claude(prompt, rd, model, TOOLS)
 
     checks = subprocess.run([sys.executable, os.path.join(HERE, "check.py"), project, repo],
@@ -139,7 +166,7 @@ def grade(case, rows, work, model):
             row["graded_failed"] = [assertions[j] for j, m in enumerate(marks) if m is not True]
         else:
             row["graded_passed"] = row["graded_total"] = None
-    return res["tokens"]
+    return res["tokens"], res["cost_usd"] or 0
 
 
 def main():
@@ -147,12 +174,19 @@ def main():
     ap.add_argument("--runs", type=int, default=1, help="runs per configuration (default 1)")
     ap.add_argument("--case", action="append", choices=sorted(PROJECT), help="only this case (repeatable)")
     ap.add_argument("--grade", action="store_true", help="also run the blind grader (extra tokens)")
+    ap.add_argument("--skill", action="append", metavar="PATH",
+                    help="SKILL.md to benchmark instead of this repo's (repeatable; PATH+DIR adds a skill it needs)")
     ap.add_argument("--model", help="model to pass to the claude CLI (default: the CLI's own)")
     args = ap.parse_args()
     if not shutil.which("claude"):
         sys.exit("the `claude` CLI is not on PATH")
 
     cases = args.case or list(PROJECT)
+    if args.skill:
+        configs = [(sk["name"], sk) for sk in map(parse_skill, args.skill)]
+    else:
+        configs = [("with_skill", parse_skill(os.path.join(ROOT, "SKILL.md")))]
+    configs.insert(0, ("without_skill", None))
     out = os.path.join(ROOT, "eval-results", time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(out)
     work = tempfile.mkdtemp(prefix="poirot-eval-")
@@ -160,16 +194,18 @@ def main():
     subprocess.run([sys.executable, os.path.join(HERE, "build_fixtures.py"), fixtures],
                    check=True, stdout=subprocess.DEVNULL)
 
-    rows, grader_tokens = [], 0
+    rows, grader_tokens, grader_cost = [], 0, 0
     for case in cases:
         case_rows = []
-        for config in CONFIGS:
+        for config, skill in configs:
             for run in range(1, args.runs + 1):
                 print("running %s / %s / run %d ..." % (case, config, run), flush=True)
-                case_rows.append(run_case(case, config, run, fixtures, work, out, args.model))
+                case_rows.append(run_case(case, config, skill, run, fixtures, work, out, args.model))
         if args.grade:
             print("grading %s ..." % case, flush=True)
-            grader_tokens += grade(case, case_rows, work, args.model)
+            tokens, cost = grade(case, case_rows, work, args.model)
+            grader_tokens += tokens
+            grader_cost += cost
         rows += case_rows
     shutil.rmtree(work, ignore_errors=True)
 
@@ -177,15 +213,16 @@ def main():
         row.pop("_reply")
         row.pop("_diff")
     results = {"model": args.model or "claude CLI default", "runs_per_configuration": args.runs,
-               "graded": args.grade, "grader_tokens": grader_tokens, "runs": rows}
+               "graded": args.grade, "grader_tokens": grader_tokens, "grader_cost_usd": grader_cost,
+               "total_cost_usd": grader_cost + sum(r["cost_usd"] or 0 for r in rows), "runs": rows}
     json.dump(results, open(os.path.join(out, "results.json"), "w"), indent=1)
 
-    head = "%-26s %-13s %3s  %-7s %-7s %7s %8s %6s" % (
+    head = "%-26s %-21s %3s  %-7s %-7s %7s %8s %6s" % (
         "case", "config", "run", "checks", "graded", "seconds", "tokens", "words")
     print("\n" + head + "\n" + "-" * len(head))
     for r in rows:
         graded = "%d/%d" % (r["graded_passed"], r["graded_total"]) if r.get("graded_total") else "-"
-        print("%-26s %-13s %3d  %-7s %-7s %7.1f %8d %6d%s" % (
+        print("%-26s %-21s %3d  %-7s %-7s %7.1f %8d %6d%s" % (
             r["case"], r["config"], r["run"], "%d/%d" % (r["checks_passed"], r["checks_total"]),
             graded, r["seconds"], r["tokens"], r["reply_words"],
             "  FAILED: " + ", ".join(r["failed_checks"]) if r["failed_checks"] else ""))

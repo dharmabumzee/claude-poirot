@@ -2,7 +2,7 @@
 
 <h1 align="center">Poirot</h1>
 
-<p align="center">A Claude Code skill that turns bug investigation into a disciplined method instead of a guess.</p>
+<p align="center">A Claude Code skill that makes the agent prove its bug diagnosis.</p>
 
 ## Before and after
 
@@ -46,9 +46,11 @@ Both fix the same root cause; the second shows the bisect result and the output 
 
 ## The problem it solves
 
-Claude Code (and any capable model) is already good at *reasoning* about code. What it lacks under pressure is patience. Its default debugging failure mode is impatience: pattern-match a symptom to a familiar cause, edit the file, declare victory — without ever reproducing the bug or proving that change was responsible. You end up with a "fix" for a bug that was never confirmed, in a working tree where probe edits and fix edits are tangled together.
+Current models usually find the bug. What they leave out is the proof. A typical reply names a cause and a fix, and you either trust it or repeat the investigation yourself.
 
-Poirot is a behavioral leash against that. It doesn't make the model smarter; it stops it from skipping the steps that make an investigation trustworthy.
+In the benchmark below, the bare model fixed every bug correctly. It also never ran a bisect, never gave a command that reproduces the failure, and once shipped a regression test that was itself flaky.
+
+Poirot does not make the model smarter. It makes the model show its work, so a reviewer can accept the diagnosis without redoing it.
 
 ## What it enforces
 
@@ -78,11 +80,11 @@ Then describe the bug. Claude Code triggers the skill for regressions, intermitt
 
 ## Does it still earn its place?
 
-Measured on Claude Fable 5.2 in December 2026, against the same model with no skill: same fixes, better evidence, about twice the time.
+Measured on Claude Fable 5.2 in December 2026, against the same model with no skill: same fixes, better evidence, one and a half to two times the time.
 
 - **Same fixes.** The bare model found the same root causes. This is not a bug-finding skill.
 - **Better evidence.** With the skill, the reply carries a bisect to the breaking commit and a command that reproduces the failure on demand, and the regression test fails deterministically. Without it, the flaky-test fix shipped a regression test that was itself seed-dependent.
-- **About twice the time** on hard bugs. That is the price of a diagnosis a reviewer can trust without redoing it.
+- **One and a half to two times the time** on hard bugs. That is the price of a diagnosis a reviewer can trust without redoing it.
 
 The sample is small and the fixtures are synthetic, so the direction is credible and the numbers are not. The cases are in `evals/`; `eval-support/` builds the fixture repos and holds the hidden checks.
 
@@ -103,7 +105,7 @@ The with-skill run is forced to use the skill: its prompt tells the model to rea
 - `--grade` adds the blind grader, which scores each reply against the assertions in `evals/<case>/graders/`. It is off by default because it costs extra tokens.
 - `--model ID` picks the model; the default is whatever your CLI uses.
 
-A default run is eight model calls, one after another. Measured once, on Claude Fable 5.2 on 10 December 2026: 3 minutes 22 seconds, about 1.0 million tokens (mostly cached context re-read on each tool call) and $2.12 at API prices. Those figures come from one run, so expect yours to differ. `--grade` adds one call per case; on `regression-wrong-hunch` it used about 27k tokens.
+A default run is eight model calls, one after another. Measured once, on Claude Fable 5.2 on 10 December 2026: 3 minutes 22 seconds, about 1.0 million tokens (mostly cached context re-read on each tool call) and $2.12 at API prices. Those figures come from one run, so expect yours to differ. Your global CLAUDE.md loads in both runs, so your numbers will differ from ours. `--grade` adds one call per case; on `regression-wrong-hunch` it used about 27k tokens.
 
 Results go to `eval-results/<timestamp>/`, which is git-ignored: `results.json` for the whole run, plus the reply, the diff and the check results for each run. The fixture repos themselves are built and worked on in a temp directory, so the model never sees this repo or the hidden checks.
 

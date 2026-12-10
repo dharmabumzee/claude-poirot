@@ -1,6 +1,6 @@
 ---
 name: poirot
-description: Root-cause investigation method for bugs whose cause is not yet known - regressions ("this worked last week"), intermittent or flaky failures, wrong results with no obvious source, or a fix that did not hold. Also use when the user asks for poirot, a root-cause analysis, or says not to just patch it. Reproduce first, keep probes apart from the fix, try to disprove the leading theory, use git history, recommend one fix. Not for bugs whose cause is already evident from the error (a typo, a wrong name, a clear stack trace), nor for code review, open-ended bug sweeps, or feature work.
+description: Root-cause investigation for bugs whose cause is not yet known - regressions ("this worked last week"), intermittent or flaky failures, wrong results with no obvious source, or a fix that did not hold. Also use when the user asks for poirot or a root-cause analysis, or says not to just patch it. Not for bugs whose cause is evident from the error (a typo, a wrong name, a clear stack trace), code review, open-ended bug sweeps, or feature work.
 ---
 
 # Poirot
