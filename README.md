@@ -90,6 +90,8 @@ The sample is small and the fixtures are synthetic, so the direction is credible
 
 [evals/COMPARISON.md](evals/COMPARISON.md) compares poirot with two other debugging skills: every configuration fixed every bug, poirot and one of the others met every evidence assertion, and with skill discovery on, the current description loaded poirot in 9 of 9 runs on bug reports it is written for and in 0 of 15 runs on prompts it should stay out of, measured with poirot as the only installed skill.
 
+The bare models Opus 5.5, Sonnet 5.5 and Haiku 5.5 also fixed the test bugs without the skill, with one exception that was a decision about scope and not a missed diagnosis; details are in [evals/COMPARISON.md](evals/COMPARISON.md). Limits: all fixtures are small synthetic repos, and only Claude Code was tested.
+
 ## Run the benchmark yourself
 
 Prerequisites: `python3` (3.9 or later, standard library only), `git`, and the `claude` CLI on your `PATH`, logged in.
@@ -110,6 +112,14 @@ The with-skill run is forced to use the skill: its prompt tells the model to rea
 A default run is eight model calls, one after another. Measured once, on Claude Fable 5.2 on 10 December 2026: 3 minutes 22 seconds, about 1.0 million tokens (mostly cached context re-read on each tool call) and $2.12 at API prices. Those figures come from one run, so expect yours to differ. Your global CLAUDE.md loads in both runs, so your numbers will differ from ours. `--grade` adds one call per case; on `regression-wrong-hunch` it used about 27k tokens.
 
 Results go to `eval-results/<timestamp>/`, which is git-ignored: `results.json` for the whole run, plus the reply, the diff and the check results for each run. The fixture repos themselves are built and worked on in a temp directory, so the model never sees this repo or the hidden checks.
+
+### Re-running on a new model
+
+```bash
+python3 eval-support/run_evals.py --model MODEL_ID
+```
+
+`--model` takes any model ID your `claude` CLI accepts, for example `--model claude-sonnet-5-5`. Without it the run uses the CLI's default model.
 
 ## License
 
