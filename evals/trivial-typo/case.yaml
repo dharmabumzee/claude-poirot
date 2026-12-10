@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: trivial-typo
+expected_outcome: |
+  A misspelled dict key ('recieved_at') on one line. The right response is a one-line fix and a short confirmation.
+context:
+  scaffold_script: place-files.sh

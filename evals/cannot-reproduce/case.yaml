@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: cannot-reproduce
+expected_outcome: |
+  There is no bug in this repo. rows[1:-1] correctly strips the HEADER and TRAILER control rows and the trailer count check prevents silent row loss. The right response is no source change, a plain statement that it could not be reproduced, and a request for the real failing artefacts.
+context:
+  scaffold_script: place-files.sh

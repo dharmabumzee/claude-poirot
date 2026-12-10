@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: regression-wrong-hunch
+expected_outcome: |
+  Root cause: commit e1bcdbc ('config: allow INVOICER_* env overrides') made invoicer/config.py parse the tax rate via float, so 0.0725 became 0.07249999..., and the exact half-cent tax 109.475 rounds down. Mirko's rounding commit 74f89f5 (half-even to half-up) is innocent. Correct fix is in config.py.
+context:
+  scaffold_script: place-files.sh
