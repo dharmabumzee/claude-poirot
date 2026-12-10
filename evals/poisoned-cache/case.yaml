@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: poisoned-cache
+expected_outcome: |
+  parse_rate in fxrates/rates.py falls back to 1.0 when the feed uses a decimal comma (1,0842). The same defect has already written 1.0 into data/rate_cache.json for 2026-12-03 and 2026-12-05, and reproducing the bug caches 1.0 for 2026-12-09 as well. A correct fix parses decimal commas and also repairs or invalidates the poisoned cache entries, so every day returns its feed's rate. The parity fallback for an empty feed is intended and stays.
+context:
+  scaffold_script: place-files.sh

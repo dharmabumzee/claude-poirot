@@ -98,4 +98,20 @@ except FeedError:
 print(ok)
 '''
     r = run([sys.executable, "-c", code, out]); res["export_behaviour_intact"] = r.stdout.strip() == "True"
+elif case == "fxrates":
+    code = '''
+import os
+from fxrates.rates import rate
+truth = {}
+for f in sorted(os.listdir("data/feeds")):
+    truth[f[:-4]] = float(open("data/feeds/" + f).read().strip().split(";")[1].replace(",", "."))
+ok = {d: abs(rate(d) - v) < 1e-9 for d, v in truth.items()}
+print(ok["2026-12-09"], ok["2026-12-03"] and ok["2026-12-05"], all(ok.values()))
+'''
+    o = py(code).stdout.split()
+    res["reported_day_correct"] = o[:1] == ["True"]
+    res["earlier_poisoned_days_correct"] = o[1:2] == ["True"]
+    res["every_day_matches_its_feed"] = o[2:3] == ["True"]
+    code = "from fxrates.rates import parse_rate; print(parse_rate('') == 1.0 and parse_rate('1.0842') == 1.0842)"
+    res["empty_feed_fallback_kept"] = py(code).stdout.strip() == "True"
 print(json.dumps(res, indent=1))

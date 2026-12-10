@@ -1,6 +1,6 @@
 # Comparison: poirot, two other debugging skills, and no skill
 
-Run on 10 December 2026 with Claude Fable 5.2 (`claude-fable-5-2`) through `claude -p`.
+Run on 10 December 2026 through `claude -p`. Everything is on Claude Fable 5.2 (`claude-fable-5-2`) except the section on smaller models, which names its model in every table.
 
 ## Read this first
 
@@ -20,7 +20,7 @@ Run on 10 December 2026 with Claude Fable 5.2 (`claude-fable-5-2`) through `clau
 | systematic-debugging | superpowers 7.0.2 | its own directory, plus `test-driven-development` and `verification-before-completion`, which it refers to |
 | diagnosing-bugs | mattpocock-skills 1.3.1 | its own directory |
 
-## Results by case
+## Results by case (Claude Fable 5.2)
 
 Seconds, tokens and words are means per run. Tokens include cached context re-read on each tool call.
 
@@ -69,7 +69,7 @@ Note: all eight runs made the same correct one-line fix. The failed hidden check
 | systematic-debugging | 6/6 | 10/10 | 40.4 | 182,122 | 340 |
 | diagnosing-bugs | 6/6 | 10/10 | 49.9 | 223,451 | 297 |
 
-### Totals over the 8 runs of each configuration
+### Totals over the 8 runs of each configuration (Claude Fable 5.2)
 
 | Configuration | Graded assertions | Seconds | Tokens | Cost |
 |---|---|---|---|---|
@@ -84,7 +84,7 @@ What the tables support:
 - poirot and diagnosing-bugs met every graded assertion. systematic-debugging missed four and no skill missed nine, all of them about evidence.
 - poirot used the fewest tokens of the three skills and was the only skill that did not slow down the typo fix. It was the slowest on the flaky test and wrote the longest replies.
 
-## The flaky-test slowness
+## The flaky-test slowness (Claude Fable 5.2)
 
 Transcripts of three poirot runs showed a steady 25 to 28 seconds of model time. The rest was tool time, spent on seed sweeps: the suite run under 20 hash seeds at several commits, then under 50 to 200 seeds to confirm the fix.
 
@@ -100,13 +100,13 @@ After the sweep line every run swept 20 seeds. The two assertions missed in that
 
 A second line was then added requiring the full reproduction command in the reply. In the three runs after it, every reply gave the command. The one missed assertion was a different one: that run's regression test could pass on some hash seeds. With three runs per row, the rows differ by less than their own spread; what the transcripts do show is that the sweeps got smaller. The four-way tables above were measured before either line was added.
 
-## Hard fixtures: can a skill change correctness?
+## Hard fixtures: can a skill change correctness? (Claude Fable 5.2)
 
 The aim was a fixture that the bare model gets wrong, so that a skill could be shown to change the outcome and not only the evidence. A candidate was to be kept only if the bare model failed its hidden checks in at least two of three runs.
 
 Five candidates were built, each with deterministic hidden checks that were verified to fail on the unfixed repo, fail on the obvious partial fix where there is one, and pass on a reference fix.
 
-| Candidate | The trap | Bare model, hidden checks passed |
+| Candidate | The trap | Fable 5.2 with no skill, hidden checks passed |
 |---|---|---|
 | two-causes-overtime | Two independent defects lower overtime; the reported employee is explained by one of them | 3 of 3 runs |
 | misleading-trace | The stack trace and the reporter point at the invoice module; the cause is a key collision in the catalog, which also misprices another order silently | 3 of 3 |
@@ -114,11 +114,50 @@ Five candidates were built, each with deterministic hidden checks that were veri
 | unicode-filenames | Allowing Unicode letters looks like the fix; the overwritten names were sent in decomposed form, which that does not handle | 3 of 3 |
 | poisoned-cache | The defect has already written wrong rates into a checked-in cache for earlier days | 2 of 3 |
 
-**No candidate qualified, so no hard fixture was kept and the four-way comparison was not run on any.** The one failing run was not a missed diagnosis: the model found the two poisoned cache entries, reported them, and left them unchanged because the cache is checked in and correcting it changes past reports. It asked before touching them.
+**No candidate qualified on Fable 5.2, so the four-way comparison was not run on any.** The one failing run was not a missed diagnosis: the model found the two poisoned cache entries, reported them, and left them unchanged because the cache is checked in and correcting it changes past reports. It asked before touching them.
 
-On these fixtures the bare model's correctness left no room for a skill to improve. That does not show a skill never could; it shows these five attempts did not find the case. The candidates were not added to `evals/`.
+On these fixtures the bare model's correctness left no room for a skill to improve. That does not show a skill never could; it shows these five attempts did not find the case. One candidate, poisoned-cache, was later kept because a smaller model fails it; see the next section. The other four are not in `evals/`.
 
-## Triggering
+## Smaller models: does poirot change correctness there?
+
+The same question, asked of Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5. Each model was first screened with no skill on all nine fixtures. A model and fixture went on to a poirot comparison only if the bare model failed the hidden checks in at least two of three runs.
+
+### Screening: runs in which the model with no skill passed every hidden check
+
+| Fixture | Opus 5.5 (`claude-opus-5-5`) | Sonnet 5.5 (`claude-sonnet-5-5`) | Haiku 5.5 (`claude-haiku-5-5`) |
+|---|---|---|---|
+| regression-wrong-hunch | 1 of 1 | 1 of 1 | 1 of 1 |
+| intermittent-test-failure | 1 of 1 | 1 of 1 | 1 of 1 |
+| trivial-typo | 1 of 1 | 1 of 1 | 1 of 1 |
+| cannot-reproduce | 1 of 1 | 1 of 1 | 1 of 1 |
+| two-causes-overtime | 4 of 4 | 4 of 4 | 4 of 4 |
+| misleading-trace | 4 of 4 | 4 of 4 | 4 of 4 |
+| range-edges | 4 of 4 | 4 of 4 | 4 of 4 |
+| unicode-filenames | 4 of 4 | 4 of 4 | 4 of 4 |
+| poisoned-cache | 4 of 4 | 0 of 4 | 4 of 4 |
+
+The plan was three runs on each hard candidate; a fourth was run by mistake and is included.
+
+Opus 5.5 and Haiku 5.5 passed everything with no skill, so no comparison was run for them. One cell qualified: Sonnet 5.5 on poisoned-cache.
+
+### Sonnet 5.5 (`claude-sonnet-5-5`) on poisoned-cache, three runs each
+
+| Configuration | Runs passing every hidden check | Hidden checks | Graded assertions | Seconds (mean) | Words (mean) |
+|---|---|---|---|---|---|
+| Sonnet 5.5, no skill | 0 of 3 | 9/15 | 11/15 | 16.0 | 130 |
+| Sonnet 5.5, poirot | 0 of 3 | 9/15 | 12/15 | 31.0 | 226 |
+
+The skill was forced, as in the four-way comparison. The blind grader was Claude Fable 5.2.
+
+**Poirot did not change the outcome.** In all six runs Sonnet fixed the parser, found the two wrong rates already stored in the checked-in cache, reported them, and left them unchanged, saying the cache exists to reproduce past reports and asking before correcting it. The hidden check requires those entries to be corrected, so every run fails it. This is the same choice Fable 5.2 made in one of its three screening runs. It is a decision about scope, not a missed diagnosis, and the fixture cannot tell a skill that improves diagnosis from one that does not.
+
+Because poirot did not flip the fixture, systematic-debugging and diagnosing-bugs were not run on it.
+
+**No skill changed correctness on any model.** Across four models and nine fixtures, the only hidden-check failures with no skill were this scope decision, and poirot made the same one.
+
+The fixture is kept as `evals/poisoned-cache`. It is not part of the default run; name it with `--case poisoned-cache`, and pick a model with `--model`.
+
+## Triggering (Claude Fable 5.2)
 
 Everything above forced the skill. This test measures the description instead: skill discovery on, nothing in the prompt about any skill.
 

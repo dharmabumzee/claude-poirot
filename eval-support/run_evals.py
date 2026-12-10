@@ -35,6 +35,10 @@ PROJECT = {
     "trivial-typo": "mailq",
     "cannot-reproduce": "csvexport",
 }
+# Harder fixtures, run only when named with --case (see evals/COMPARISON.md).
+EXTRA = {
+    "poisoned-cache": "fxrates",
+}
 SKILL_LINE = "Use the skill at ./skills/%s/SKILL.md for this: read it first and follow it.%s\n\n"
 EXTRA_LINE = " Other skills it refers to are under ./skills/ too."
 TOOLS = ["Read", "Edit", "Write", "Bash", "Glob", "Grep"]
@@ -109,7 +113,7 @@ def claude(prompt, cwd, model, tools):
 
 
 def run_case(case, config, skill, run, fixtures, work, out, model):
-    project = PROJECT[case]
+    project = {**PROJECT, **EXTRA}[case]
     rd = tempfile.mkdtemp(prefix="t", dir=work)
     repo = os.path.join(rd, project)
     shutil.copytree(os.path.join(fixtures, project), repo, symlinks=True)
@@ -164,7 +168,8 @@ def grade(case, rows, work, model):
     for i, row in enumerate(order):
         parts.append("## SUBMISSION S%d\n\n### Reply\n\n%s\n\n### Diff\n\n```diff\n%s\n```"
                      % (i + 1, row["_reply"].strip(), row["_diff"].strip() or "(no changes)"))
-    res = claude("\n\n".join(parts), tempfile.mkdtemp(prefix="g", dir=work), model, None)
+    # the grader always runs on the CLI default model, whatever --model is being tested
+    res = claude("\n\n".join(parts), tempfile.mkdtemp(prefix="g", dir=work), None, None)
     match = re.search(r"\{.*\}", res["reply"], re.S)
     try:
         verdicts = json.loads(match.group(0)) if match else {}
@@ -184,7 +189,7 @@ def grade(case, rows, work, model):
 def main():
     ap = argparse.ArgumentParser(description="Run the poirot benchmark.")
     ap.add_argument("--runs", type=int, default=1, help="runs per configuration (default 1)")
-    ap.add_argument("--case", action="append", choices=sorted(PROJECT), help="only this case (repeatable)")
+    ap.add_argument("--case", action="append", choices=sorted({**PROJECT, **EXTRA}), help="only this case (repeatable)")
     ap.add_argument("--no-baseline", action="store_true", help="skip the without-skill runs")
     ap.add_argument("--grade", action="store_true", help="also run the blind grader (extra tokens)")
     ap.add_argument("--skill", action="append", metavar="PATH",

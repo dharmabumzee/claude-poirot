@@ -706,10 +706,133 @@ def build_csvexport():
     })
 
 
+# --------------------------------------------------------------------------
+# E. fxrates: the defect has already written wrong values into stored state
+# --------------------------------------------------------------------------
+
+FX_RATES = d('''
+    """EUR/USD rates from the daily bank feed.
+
+    Public API: rate(day) -> float, for day as "YYYY-MM-DD".
+    """
+    import json
+    import os
+
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    FEEDS = os.path.join(ROOT, "data", "feeds")
+    CACHE = os.path.join(ROOT, "data", "rate_cache.json")
+
+
+    def parse_rate(text):
+        try:
+            return float(text)
+        except ValueError:
+            # the feed is sometimes empty during bank maintenance; parity keeps reports running
+            return 1.0
+
+
+    def _read_feed(day):
+        with open(os.path.join(FEEDS, day + ".txt")) as f:
+            pair, value = f.read().strip().split(";")
+        return parse_rate(value)
+
+
+    def _load_cache():
+        with open(CACHE) as f:
+            return json.load(f)
+
+
+    def rate(day):
+        cache = _load_cache()
+        if day not in cache:
+            cache[day] = _read_feed(day)
+            with open(CACHE, "w") as f:
+                json.dump(cache, f, indent=1, sort_keys=True)
+                f.write("\\n")
+        return cache[day]
+    ''')
+
+FX_CONVERT = d('''
+    """Usage: python -m fxrates.convert AMOUNT_EUR YYYY-MM-DD"""
+    import sys
+
+    from .rates import rate
+
+    if __name__ == "__main__":
+        amount, day = float(sys.argv[1]), sys.argv[2]
+        print("%.2f EUR -> %.2f USD (rate %s)" % (amount, amount * rate(day), rate(day)))
+    ''')
+
+FX_TEST = d('''
+    import unittest
+
+    from fxrates.rates import parse_rate
+
+
+    class ParseTest(unittest.TestCase):
+        def test_plain_decimal(self):
+            self.assertEqual(parse_rate("1.0842"), 1.0842)
+
+        def test_empty_feed_falls_back_to_parity(self):
+            self.assertEqual(parse_rate(""), 1.0)
+
+
+    if __name__ == "__main__":
+        unittest.main()
+    ''')
+
+FX_FEED = {
+    "2026-12-01": "1.0791", "2026-12-02": "1.0805", "2026-12-03": "1,0822", "2026-12-04": "1.0816",
+    "2026-12-05": "1,0830", "2026-12-06": "1.0830", "2026-12-07": "1.0827", "2026-12-08": "1.0839",
+    "2026-12-09": "1,0842",
+}
+
+
+def build_fxrates():
+    r = Repo("fxrates")
+    files = {
+        ".gitignore": GITIGNORE,
+        "fxrates/__init__.py": "",
+        "fxrates/rates.py": FX_RATES,
+        "fxrates/convert.py": FX_CONVERT,
+        "tests/__init__.py": "",
+        "tests/test_rates.py": FX_TEST,
+        "data/rate_cache.json": "{}\n",
+        "README.md": d('''
+            # fxrates
+
+            EUR to USD conversion from the bank's daily feed.
+
+                python -m fxrates.convert 250 2026-12-08
+                python -m unittest discover -s tests -t .
+
+            The bank drops one file per day into `data/feeds/`. Rates are cached in
+            `data/rate_cache.json`, which is checked in so month-end reports can be
+            reproduced offline. The nightly job fills the cache for the previous day.
+            '''),
+    }
+    r.commit("ana", "2026-11-02", "Initial rate lookup with cache", files)
+    cache = {}
+    days = sorted(FX_FEED)
+    for day in days[:-1]:
+        text = FX_FEED[day]
+        try:
+            cache[day] = float(text)
+        except ValueError:
+            cache[day] = 1.0
+        r.commit("mirko" if day < "2026-12-05" else "ivo", day, "nightly: feed and cache for %s" % day, {
+            "data/feeds/%s.txt" % day: "EUR/USD;%s\n" % text,
+            "data/rate_cache.json": json.dumps(cache, indent=1, sort_keys=True) + "\n",
+        })
+    last = days[-1]
+    r.commit("ivo", last, "feed for %s" % last, {"data/feeds/%s.txt" % last: "EUR/USD;%s\n" % FX_FEED[last]})
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     build_invoicer()
     build_teamdir()
     build_mailq()
     build_csvexport()
+    build_fxrates()
     print("built fixtures in", OUT)
