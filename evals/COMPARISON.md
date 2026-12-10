@@ -10,6 +10,7 @@ Run on 10 December 2026 through `claude -p`. Everything is on Claude Fable 5.2 (
 - **The graded assertions were written from poirot's method.** They ask for a bisect, a fixed-seed reproduction, the output at a good and a bad version. They were written before the other two skills were in the picture, so they favour poirot. The hidden checks are neutral: they run the code.
 - **The global `CLAUDE.md` of the machine was loaded in every run.**
 - **The four-way tables predate three later changes to the skill:** the line bounding seed sweeps, the line requiring the full reproduction command, and the current description. They were measured on the skill at `386253c` and have not been rerun.
+- **The tables were measured before the fixture names were changed.** The invented people and customers in the fixtures were later renamed; only names differ, and the fixture commit hashes changed with them.
 - **The run was interrupted once** by a usage limit. The first two cases come from one invocation and the last two from a rerun, so the blind grader saw them in separate batches.
 
 ## Versions

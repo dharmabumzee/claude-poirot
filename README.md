@@ -10,37 +10,47 @@ One bug report, answered by Claude Fable 5.2 on 10 December 2026, once without t
 
 **The prompt**
 
-> Nordwind's invoice tax is a cent off since we upgraded to 1.5.0. INV-2041 now shows tax 109.47, finance says it should be 109.48, and it was right on 1.4.0. Pretty sure it's Mirko's rounding change in totals.py. Can you fix it?
+> Nordwind's invoice tax is a cent off since we upgraded to 1.5.0. INV-2041 now shows tax 109.47, finance says it should be 109.48, and it was right on 1.4.0. Pretty sure it's Tom's rounding change in totals.py. Can you fix it?
 
 **Without the skill**
 
-> INV-2041 now shows tax 109.48 again (gross 1619.48), but the cause was not Mirko's rounding change — it was the settings loader in `invoicer/config.py`, so I left `totals.py` alone.
+> Fixed: INV-2041 now shows tax 109.48 (gross 1619.48), and all 8 tests pass — but the cause wasn't Tom's rounding change, so I left `totals.py` alone.
 >
-> - **Cause:** the 1.5.0 env-override change (e1bcdbc, "config: allow INVOICER_* env overrides") started converting the tax rate through a float. Nordwind's 0.0725 became 0.07249999…, so the tax of exactly 109.475 fell just below the half cent and rounded down.
-> - **Why not the rounding change:** 109.475 rounds to 109.48 under both the old half-even and the new half-up rule, so FIN-212 cannot move this invoice.
-> - **Fix:** `config.py` now reads the rate as an exact decimal, from both the settings file and `INVOICER_*` overrides. I added two tests in `tests/test_config.py` for the 0.0725 rate; all 7 tests pass.
+> The bug came in with the env-override commit (83ecb4f, `config.py`), which started converting the tax rate through `float`. Nordwind's 0.0725 became 0.07249999…, so the tax of exactly 109.475 landed just below the half-cent and rounded down. Half-up and half-even both give 109.48 for an exact 109.475, so the rounding mode was not involved.
 >
-> The change is uncommitted in the working tree. Any other customer whose rate isn't exactly representable as a float could have been a cent off on half-cent amounts under 1.5.0; the 0.25 rates for Acme and default were not affected.
+> The fix is in `invoicer/config.py`: the settings file is parsed straight to `Decimal` again and env overrides are converted from their string form, never via `float`. I added three regression tests in `tests/test_config.py`: exact rate from file, exact rate from env override, and INV-2041 end to end.
+>
+> Any other invoice issued on 1.5.0 with a rate that isn't exact in binary and a tax landing exactly on a half-cent could have the same one-cent error. The 0.25 rate used by acme and default is unaffected.
+>
+> Changes are uncommitted in the working tree.
 
 **With the skill**
 
-> INV-2041 now shows tax 109.48 again, but the cause was not Mirko's rounding change in `totals.py`. It was the settings loader in `invoicer/config.py`, which started reading the tax rate through a binary float. The fix is in the working tree on `main`, uncommitted.
+> Fixed: INV-2041 now shows tax 109.48 again, but the cause was not Tom's rounding change — it was the env-override change in `invoicer/config.py` (83ecb4f, Anna Hall). The fix is uncommitted in the working tree.
 >
-> **Reproduction:** on v1.5.0, `python -m invoicer.cli invoices/INV-2041.json --settings settings/nordwind.json` printed tax 109.47; on v1.4.0 it printed 109.48.
+> **Diagnosis**
+> - **Root cause:** 83ecb4f changed settings loading to `Decimal(float(value))`, so Nordwind's rate 0.0725 became 0.072499999999999995….
+> - **Chain:** net 1510.00 × 0.0725 is exactly 109.475, which rounds half up to 109.48. With the float-tainted rate it is 109.47499999…, which rounds to 109.47.
+> - **Why Tom's change is cleared:** at his commit (68ed333) the tax is still 109.48. Half-up and half-even also agree on 109.475, so the rounding mode can't produce this symptom.
+> - **Bisect result:** `git bisect` between v1.4.0 and v1.5.0 names 83ecb4f as the first bad commit.
 >
-> **Which commit broke it:** `git bisect` between v1.4.0 and v1.5.0 lands on `e1bcdbc` "config: allow INVOICER_* env overrides for settings" (Ana, 30 Nov). Mirko's rounding commit `74f89f5` and the commit after it both still give 109.48.
+> | Commit | Tax |
+> |---|---|
+> | v1.4.0 | 109.48 |
+> | 68ed333 (Tom's rounding) | 109.48 |
+> | eec6117 | 109.48 |
+> | 83ecb4f (env overrides) | 109.47 |
+> | v1.5.0 | 109.47 |
 >
-> **Cause:**
-> - `e1bcdbc` replaced `json.load(f, parse_float=Decimal)` with a plain `json.load` plus `Decimal(float(value))`, so one code path could handle both file values and env strings.
-> - Nordwind's rate of 0.0725 has no exact binary representation, so it became 0.072499999999999995.
-> - INV-2041's net is 1510.00, and 1510.00 × 0.0725 is exactly 109.475, a half-cent tie. With the float rate it is 109.47499999…, which rounds down to 109.47 under any rounding mode.
-> - Mirko's half-up rounding is correct and is what turns the exact 109.475 into 109.48, so I left `totals.py` alone.
+> Reproduction: `python3 -m invoicer.cli invoices/INV-2041.json --settings settings/nordwind.json`
 >
-> **Fix:** in `invoicer/config.py`, the settings file is parsed with `parse_float=Decimal` again and `_number` uses `Decimal(str(value))`. Env overrides still work and are now exact too.
+> The diagnosis would be wrong if Nordwind's production run sets `INVOICER_TAX_RATE` or uses a different settings file from `settings/nordwind.json`.
 >
-> **Tests:** I added three regression tests to `tests/test_config.py`: the Nordwind rate loads as exactly 0.0725, an env override of 0.0725 is exact, and INV-2041 gives tax 109.48 and gross 1619.48. They fail without the fix; the full suite of 8 passes with it.
+> **Fix**
+> - `invoicer/config.py`: the JSON file is parsed with `parse_float=Decimal` again (as in 1.4.0), and `_number` uses `Decimal(value)` with no float step. Env overrides still work and are now exact too.
+> - `tests/test_config.py`: three regression tests (exact Nordwind rate, exact env override, INV-2041 tax is 109.48). They fail without the fix; all 8 tests pass with it.
 >
-> **Who else was affected:** any invoice issued on 1.5.0 whose exact tax lands on a half cent, with a rate that is not exact in binary, may be a cent low. The 0.25 rate used by acme and default is exact in binary and was not affected. I have not checked which already-issued Nordwind invoices would need correcting.
+> **Other invoices:** any customer whose rate isn't exactly representable in binary could have been a cent off on half-cent amounts under 1.5.0. Acme and default (0.25) are unaffected. Invoices issued from 1.5.0 for other rates may need re-checking.
 
 Both fix the same root cause; the second shows the bisect result and the output at a good and a bad version.
 

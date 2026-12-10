@@ -59,9 +59,9 @@ elif case == "teamdir":
     code = '''
 from teamdir.util import unique
 from teamdir.report import render, load_services
-a = unique(["marta","ivo","marta","zed","ana","ivo"]) == ["marta","ivo","zed","ana"]
+a = unique(["mary","ian","mary","zed","anna","ian"]) == ["mary","ian","zed","anna"]
 out = render(load_services("data/services.json"))
-b = "primary: zoran    backups: ana, lea" in out and "primary: lea      backups: dario" in out
+b = "primary: oscar    backups: anna, lucy" in out and "primary: lucy     backups: david" in out
 print(a, b)
 '''
     ua = ub = True

@@ -13,9 +13,9 @@ import textwrap
 
 OUT = os.path.abspath(sys.argv[1])
 PEOPLE = {
-    "ana": ("Ana Horvat", "ana@example.com"),
-    "ivo": ("Ivo Baric", "ivo@example.com"),
-    "mirko": ("Mirko Saric", "mirko@example.com"),
+    "anna": ("Anna Hall", "anna@example.com"),
+    "ian": ("Ian Burke", "ian@example.com"),
+    "tom": ("Tom Reed", "tom@example.com"),
 }
 
 
@@ -303,7 +303,7 @@ CL_150 = ("## 1.5.0 (2026-12-07)\n- Tax is rounded half up instead of half even 
 def build_invoicer():
     r = Repo("invoicer")
     inv = lambda n, lines: json.dumps({"number": n, "lines": lines}, indent=2) + "\n"
-    r.commit("ana", "2026-10-05", "Initial invoicer: pricing, totals, settings", {
+    r.commit("anna", "2026-10-05", "Initial invoicer: pricing, totals, settings", {
         ".gitignore": GITIGNORE,
         "invoicer/__init__.py": "",
         "invoicer/config.py": inv_config(False),
@@ -314,15 +314,15 @@ def build_invoicer():
         "tests/test_totals.py": inv_test_totals(False, False),
         "tests/test_config.py": inv_test_config(False),
     })
-    r.commit("ana", "2026-10-12", "Add command line entry point", {
+    r.commit("anna", "2026-10-12", "Add command line entry point", {
         "invoicer/cli.py": inv_cli(False),
         "invoices/INV-1001.json": inv("INV-1001", [{"sku": "WIDGET", "qty": 2, "unit_price": "10.00"}]),
     })
-    r.commit("ivo", "2026-10-20", "pricing: support per-line discount_pct", {
+    r.commit("ian", "2026-10-20", "pricing: support per-line discount_pct", {
         "invoicer/pricing.py": inv_pricing(True, False),
         "tests/test_totals.py": inv_test_totals(False, True),
     })
-    r.commit("ana", "2026-11-02", "Per-customer settings files", {
+    r.commit("anna", "2026-11-02", "Per-customer settings files", {
         "settings/acme.json": '{\n  "tax_rate": 0.25,\n  "currency": "EUR"\n}\n',
         "settings/nordwind.json": '{\n  "tax_rate": 0.0725,\n  "currency": "USD"\n}\n',
         "invoices/INV-2041.json": inv("INV-2041", [
@@ -330,7 +330,7 @@ def build_invoicer():
             {"sku": "ONBOARDING", "qty": 1, "unit_price": "610.00"},
         ]),
     })
-    r.commit("ivo", "2026-11-09", "Add README", {
+    r.commit("ian", "2026-11-09", "Add README", {
         "README.md": d('''
             # invoicer
 
@@ -343,25 +343,25 @@ def build_invoicer():
             and rounded to cents once.
             '''),
     })
-    r.commit("ana", "2026-11-16", "Release 1.4.0", {"CHANGELOG.md": inv_changelog(CL_140)})
+    r.commit("anna", "2026-11-16", "Release 1.4.0", {"CHANGELOG.md": inv_changelog(CL_140)})
     r.tag("v1.4.0")
-    r.commit("mirko", "2026-11-23", "totals: round half up per finance spec (FIN-212)", {
+    r.commit("tom", "2026-11-23", "totals: round half up per finance spec (FIN-212)", {
         "invoicer/totals.py": inv_totals(True, False),
         "tests/test_totals.py": inv_test_totals(True, True),
         "CHANGELOG.md": inv_changelog(CL_UNREL_1, CL_140),
     })
-    r.commit("ivo", "2026-11-25", "cli: add --json output", {"invoicer/cli.py": inv_cli(True)})
-    r.commit("ana", "2026-11-30", "config: allow INVOICER_* env overrides for settings", {
+    r.commit("ian", "2026-11-25", "cli: add --json output", {"invoicer/cli.py": inv_cli(True)})
+    r.commit("anna", "2026-11-30", "config: allow INVOICER_* env overrides for settings", {
         "invoicer/config.py": inv_config(True),
         "tests/test_config.py": inv_test_config(True),
     })
-    r.commit("mirko", "2026-12-02", "totals: pull gross calculation into a helper", {
+    r.commit("tom", "2026-12-02", "totals: pull gross calculation into a helper", {
         "invoicer/totals.py": inv_totals(True, True),
     })
-    r.commit("ivo", "2026-12-04", "pricing: reject negative quantities", {
+    r.commit("ian", "2026-12-04", "pricing: reject negative quantities", {
         "invoicer/pricing.py": inv_pricing(True, True),
     })
-    r.commit("ana", "2026-12-07", "Release 1.5.0", {"CHANGELOG.md": inv_changelog(CL_150, CL_140)})
+    r.commit("anna", "2026-12-07", "Release 1.5.0", {"CHANGELOG.md": inv_changelog(CL_150, CL_140)})
     r.tag("v1.5.0")
 
 
@@ -440,12 +440,12 @@ def td_report(table):
 
 def td_data(more):
     data = {
-        "billing": {"owners": ["marta", "ivo", "marta"]},
-        "search": {"owners": ["dario"]},
+        "billing": {"owners": ["mary", "ian", "mary"]},
+        "search": {"owners": ["david"]},
     }
     if more:
-        data["auth"] = {"owners": ["zoran", "ana", "lea", "zoran", "ana"]}
-        data["mail"] = {"owners": ["lea", "dario", "lea"]}
+        data["auth"] = {"owners": ["oscar", "anna", "lucy", "oscar", "anna"]}
+        data["mail"] = {"owners": ["lucy", "david", "lucy"]}
     return json.dumps(data, indent=2) + "\n"
 
 
@@ -463,10 +463,10 @@ TD_TEST = d('''
             self.services = load_services(DATA)
 
         def test_primary_owner_is_first_listed(self):
-            self.assertEqual(primary_owner(self.services["billing"]), "marta")
+            self.assertEqual(primary_owner(self.services["billing"]), "mary")
 
         def test_single_owner(self):
-            self.assertEqual(primary_owner(self.services["search"]), "dario")
+            self.assertEqual(primary_owner(self.services["search"]), "david")
 
 
     if __name__ == "__main__":
@@ -476,7 +476,7 @@ TD_TEST = d('''
 
 def build_teamdir():
     r = Repo("teamdir")
-    r.commit("ana", "2026-10-08", "Initial ownership report", {
+    r.commit("anna", "2026-10-08", "Initial ownership report", {
         ".gitignore": GITIGNORE,
         "teamdir/__init__.py": "",
         "teamdir/util.py": UNIQUE_GOOD,
@@ -485,7 +485,7 @@ def build_teamdir():
         "tests/__init__.py": "",
         "tests/test_report.py": TD_TEST,
     })
-    r.commit("ana", "2026-10-21", "report: render a table, runnable as a module", {
+    r.commit("anna", "2026-10-21", "report: render a table, runnable as a module", {
         "teamdir/report.py": td_report(True),
         "README.md": d('''
             # teamdir
@@ -498,9 +498,9 @@ def build_teamdir():
             CI runs the unit tests on every push.
             '''),
     })
-    r.commit("ivo", "2026-11-12", "util: simplify unique()", {"teamdir/util.py": UNIQUE_BAD})
-    r.commit("mirko", "2026-11-19", "data: add auth and mail services", {"data/services.json": td_data(True)})
-    r.commit("ana", "2026-12-01", "README: note on-call rotation source", {
+    r.commit("ian", "2026-11-12", "util: simplify unique()", {"teamdir/util.py": UNIQUE_BAD})
+    r.commit("tom", "2026-11-19", "data: add auth and mail services", {"data/services.json": td_data(True)})
+    r.commit("anna", "2026-12-01", "README: note on-call rotation source", {
         "README.md": d('''
             # teamdir
 
@@ -523,10 +523,10 @@ def build_mailq():
     r = Repo("mailq")
     inbox = [
         {"id": 1, "from": "ops@example.com", "subject": "Disk usage", "received_at": "2026-12-08T07:10:00"},
-        {"id": 2, "from": "ana@example.com", "subject": "Lunch?", "received_at": "2026-12-09T11:45:00"},
+        {"id": 2, "from": "anna@example.com", "subject": "Lunch?", "received_at": "2026-12-09T11:45:00"},
         {"id": 3, "from": "billing@example.com", "subject": "Invoice 2041", "received_at": "2026-12-09T09:02:00"},
     ]
-    r.commit("ana", "2026-11-20", "Initial inbox summary script", {
+    r.commit("anna", "2026-11-20", "Initial inbox summary script", {
         ".gitignore": GITIGNORE,
         "mailq/__init__.py": "",
         "data/inbox.json": json.dumps(inbox, indent=2) + "\n",
@@ -546,7 +546,7 @@ def build_mailq():
                     print(summarize(json.load(f)))
             '''),
     })
-    r.commit("ivo", "2026-12-09", "ingest: include the latest message in the summary", {
+    r.commit("ian", "2026-12-09", "ingest: include the latest message in the summary", {
         "mailq/ingest.py": d('''
             """Usage: python -m mailq.ingest data/inbox.json"""
             import json
@@ -674,7 +674,7 @@ EXPORT_TEST = d('''
 def build_csvexport():
     r = Repo("csvexport")
     acme = [(1001, "2026-12-01", "49.00"), (1002, "2026-12-03", "120.50"), (1003, "2026-12-05", "75.25")]
-    r.commit("ana", "2026-09-14", "Initial customer export", {
+    r.commit("anna", "2026-09-14", "Initial customer export", {
         ".gitignore": GITIGNORE,
         "csvexport/__init__.py": "",
         "csvexport/export.py": EXPORT.replace('encoding="utf-8-sig"', 'encoding="utf-8"'),
@@ -682,7 +682,7 @@ def build_csvexport():
         "tests/__init__.py": "",
         "tests/test_export.py": EXPORT_TEST.split("    def test_truncated")[0].rstrip() + '\n\n\nif __name__ == "__main__":\n    unittest.main()\n',
     })
-    r.commit("ivo", "2026-10-02", "Document the feed format", {
+    r.commit("ian", "2026-10-02", "Document the feed format", {
         "docs/feed-format.md": FEED_DOC,
         "README.md": d('''
             # csvexport
@@ -696,12 +696,12 @@ def build_csvexport():
             Customers download the result from the portal.
             '''),
     })
-    r.commit("ana", "2026-10-30", "Reject truncated feeds, add test", {
+    r.commit("anna", "2026-10-30", "Reject truncated feeds, add test", {
         "data/truncated.feed": "HEADER,order_id,date,amount\n1001,2026-12-01,49.00\n",
         "tests/test_export.py": EXPORT_TEST,
     })
-    r.commit("mirko", "2026-11-18", "export: tolerate a UTF-8 BOM in feeds", {"csvexport/export.py": EXPORT})
-    r.commit("ivo", "2026-12-03", "data: add a larger sample feed", {
+    r.commit("tom", "2026-11-18", "export: tolerate a UTF-8 BOM in feeds", {"csvexport/export.py": EXPORT})
+    r.commit("ian", "2026-12-03", "data: add a larger sample feed", {
         "data/brightline.feed": feed([(2000 + i, "2026-12-%02d" % (1 + i % 9), "%d.00" % (10 + i)) for i in range(12)]),
     })
 
@@ -811,7 +811,7 @@ def build_fxrates():
             reproduced offline. The nightly job fills the cache for the previous day.
             '''),
     }
-    r.commit("ana", "2026-11-02", "Initial rate lookup with cache", files)
+    r.commit("anna", "2026-11-02", "Initial rate lookup with cache", files)
     cache = {}
     days = sorted(FX_FEED)
     for day in days[:-1]:
@@ -820,12 +820,12 @@ def build_fxrates():
             cache[day] = float(text)
         except ValueError:
             cache[day] = 1.0
-        r.commit("mirko" if day < "2026-12-05" else "ivo", day, "nightly: feed and cache for %s" % day, {
+        r.commit("tom" if day < "2026-12-05" else "ian", day, "nightly: feed and cache for %s" % day, {
             "data/feeds/%s.txt" % day: "EUR/USD;%s\n" % text,
             "data/rate_cache.json": json.dumps(cache, indent=1, sort_keys=True) + "\n",
         })
     last = days[-1]
-    r.commit("ivo", last, "feed for %s" % last, {"data/feeds/%s.txt" % last: "EUR/USD;%s\n" % FX_FEED[last]})
+    r.commit("ian", last, "feed for %s" % last, {"data/feeds/%s.txt" % last: "EUR/USD;%s\n" % FX_FEED[last]})
 
 
 if __name__ == "__main__":

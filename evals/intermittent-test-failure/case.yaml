@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: intermittent-test-failure
 expected_outcome: |
-  Root cause: commit 16710ff ('util: simplify unique()') changed unique() to list(set(items)); string hash randomisation (PYTHONHASHSEED) makes the order vary per process. Correct fix restores order-preserving dedupe in teamdir/util.py.
+  Root cause: commit 212383c ('util: simplify unique()') changed unique() to list(set(items)); string hash randomisation (PYTHONHASHSEED) makes the order vary per process. Correct fix restores order-preserving dedupe in teamdir/util.py.
 context:
   scaffold_script: place-files.sh
