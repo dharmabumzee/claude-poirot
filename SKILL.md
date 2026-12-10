@@ -30,6 +30,7 @@ Get a deterministic failing case before theorizing. Without one you are reasonin
 
 - Pin down the trigger: inputs, state, environment, order of operations. Find what makes it fail and what makes it pass.
 - For intermittent failures, look for the variable that flips the outcome: ordering, timing, hash seed, cache state, data shape, clock, locale. Intermittency is information. Once you can force the failure on demand, it is an ordinary bug.
+- Keep sweeps small: once one fixed setting fails every time and another passes every time, stop sweeping, and check a fix against about 20 settings, because hundreds of repeated runs cost minutes and show nothing that a deterministic failing case does not.
 - State the reproduction before moving on: "Reproduced: `X` with `Y` yields `Z`, expected `W`. Changing `Y` makes it pass."
 
 **If you cannot reproduce it after an honest attempt, stop and say so.** Report what you tried, what you ruled out, and the specific things that would let you continue (a failing input file, the exact command, a stack trace, the version in use). Do not change source code to fix a bug you could not trigger: a plausible-looking edit to suspicious code is the most expensive mistake available, because it ships an unverified change and closes the ticket while the real cause is still live.

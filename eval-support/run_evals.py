@@ -73,8 +73,8 @@ def place_skill(skill, rd):
 def claude(prompt, cwd, model, tools):
     # --disable-slash-commands keeps any installed copy of the skill out of both
     # configurations; the with-skill run reads SKILL.md from its working directory.
-    cmd = ["claude", "-p", prompt, "--output-format", "json", "--disable-slash-commands",
-           "--strict-mcp-config", "--no-session-persistence"]
+    cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
+           "--disable-slash-commands", "--strict-mcp-config", "--no-session-persistence"]
     if tools:
         cmd += ["--allowedTools", *tools]
     if model:
@@ -82,9 +82,15 @@ def claude(prompt, cwd, model, tools):
     started = time.time()
     proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=1800,
                           stdin=subprocess.DEVNULL)
-    try:
-        data = json.loads(proc.stdout)
-    except ValueError:
+    data = None
+    for line in proc.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            data = event
+    if data is None:
         data = {"result": "", "is_error": True, "error": (proc.stderr or proc.stdout)[-2000:]}
     usage = data.get("usage") or {}
     tokens = sum(v for k, v in usage.items() if k.endswith("_tokens") and isinstance(v, int))
@@ -98,6 +104,7 @@ def claude(prompt, cwd, model, tools):
         "seconds": round(data.get("duration_ms", (time.time() - started) * 1000) / 1000, 1),
         "tokens": tokens,
         "cost_usd": data.get("total_cost_usd"),
+        "transcript": proc.stdout,
     }
 
 
@@ -125,6 +132,7 @@ def run_case(case, config, skill, run, fixtures, work, out, model):
     open(os.path.join(dest, "reply.md"), "w").write(res["reply"])
     open(os.path.join(dest, "diff.patch"), "w").write(diff or "(no changes)\n")
     json.dump(checks, open(os.path.join(dest, "checks.json"), "w"), indent=1)
+    open(os.path.join(dest, "transcript.jsonl"), "w").write(res["transcript"])
     return {
         "case": case, "config": config, "run": run,
         "checks_passed": sum(1 for v in named.values() if v), "checks_total": len(named),
@@ -177,20 +185,24 @@ def main():
     ap = argparse.ArgumentParser(description="Run the poirot benchmark.")
     ap.add_argument("--runs", type=int, default=1, help="runs per configuration (default 1)")
     ap.add_argument("--case", action="append", choices=sorted(PROJECT), help="only this case (repeatable)")
+    ap.add_argument("--no-baseline", action="store_true", help="skip the without-skill runs")
     ap.add_argument("--grade", action="store_true", help="also run the blind grader (extra tokens)")
     ap.add_argument("--skill", action="append", metavar="PATH",
-                    help="SKILL.md to benchmark instead of this repo's (repeatable; PATH+DIR adds a skill it needs)")
+                    help="SKILL.md to benchmark instead of this repo's (repeatable; PATH+DIR adds a skill it needs; \"none\" runs the baseline only)")
     ap.add_argument("--model", help="model to pass to the claude CLI (default: the CLI's own)")
     args = ap.parse_args()
     if not shutil.which("claude"):
         sys.exit("the `claude` CLI is not on PATH")
 
     cases = args.case or list(PROJECT)
-    if args.skill:
+    if args.skill == ["none"]:
+        configs = []
+    elif args.skill:
         configs = [(sk["name"], sk) for sk in map(parse_skill, args.skill)]
     else:
         configs = [("with_skill", parse_skill(os.path.join(ROOT, "SKILL.md")))]
-    configs.insert(0, ("without_skill", None))
+    if not args.no_baseline:
+        configs.insert(0, ("without_skill", None))
     out = os.path.join(ROOT, "eval-results", time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(out)
     work = tempfile.mkdtemp(prefix="poirot-eval-")
