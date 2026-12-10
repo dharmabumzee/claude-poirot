@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Run the poirot benchmark: each case without the skill and with it.
+
+    python3 eval-support/run_evals.py                 # all four cases, 1 run each
+    python3 eval-support/run_evals.py --runs 2
+    python3 eval-support/run_evals.py --case trivial-typo
+    python3 eval-support/run_evals.py --grade         # adds the blind grader (costs tokens)
+
+Needs python3, git and the `claude` CLI (logged in) on PATH. Every run is a real,
+billed model call. Fixture repos are built and worked on in a temp directory;
+results are written to eval-results/<timestamp>/ in this repo.
+"""
+import argparse
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+PROJECT = {
+    "regression-wrong-hunch": "invoicer",
+    "intermittent-test-failure": "teamdir",
+    "trivial-typo": "mailq",
+    "cannot-reproduce": "csvexport",
+}
+CONFIGS = ("without_skill", "with_skill")
+SKILL_LINE = "Use the skill at ./poirot/SKILL.md for this: read it first and follow it.\n\n"
+TOOLS = ["Read", "Edit", "Write", "Bash", "Glob", "Grep"]
+
+
+def body(path):
+    """Text of a markdown file after its leading --- settings block."""
+    text = open(path).read()
+    if text.startswith("---"):
+        text = text.split("---", 2)[2]
+    return text.strip()
+
+
+def claude(prompt, cwd, model, tools):
+    # --disable-slash-commands keeps any installed copy of the skill out of both
+    # configurations; the with-skill run reads SKILL.md from its working directory.
+    cmd = ["claude", "-p", prompt, "--output-format", "json", "--disable-slash-commands",
+           "--strict-mcp-config", "--no-session-persistence"]
+    if tools:
+        cmd += ["--allowedTools", *tools]
+    if model:
+        cmd += ["--model", model]
+    started = time.time()
+    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=1800,
+                          stdin=subprocess.DEVNULL)
+    try:
+        data = json.loads(proc.stdout)
+    except ValueError:
+        data = {"result": "", "is_error": True, "error": (proc.stderr or proc.stdout)[-2000:]}
+    usage = data.get("usage") or {}
+    tokens = sum(v for k, v in usage.items() if k.endswith("_tokens") and isinstance(v, int))
+    return {
+        "reply": data.get("result") or "",
+        "error": data.get("error") if data.get("is_error") else None,
+        "seconds": round(data.get("duration_ms", (time.time() - started) * 1000) / 1000, 1),
+        "tokens": tokens,
+        "cost_usd": data.get("total_cost_usd"),
+    }
+
+
+def run_case(case, config, run, fixtures, work, out, model):
+    project = PROJECT[case]
+    rd = tempfile.mkdtemp(prefix="t", dir=work)
+    repo = os.path.join(rd, project)
+    shutil.copytree(os.path.join(fixtures, project), repo, symlinks=True)
+    prompt = body(os.path.join(ROOT, "evals", case, "prompt.md"))
+    if config == "with_skill":
+        os.makedirs(os.path.join(rd, "poirot"))
+        shutil.copy(os.path.join(ROOT, "SKILL.md"), os.path.join(rd, "poirot", "SKILL.md"))
+        prompt = SKILL_LINE + prompt
+    res = claude(prompt, rd, model, TOOLS)
+
+    checks = subprocess.run([sys.executable, os.path.join(HERE, "check.py"), project, repo],
+                            capture_output=True, text=True).stdout
+    checks = json.loads(checks) if checks.strip() else {"check_script_ran": False}
+    subprocess.run(["git", "clean", "-fdXq"], cwd=repo)
+    subprocess.run(["git", "add", "-AN", "."], cwd=repo)
+    diff = subprocess.run(["git", "diff", "HEAD"], cwd=repo, capture_output=True, text=True).stdout
+    named = {k: v for k, v in checks.items() if not k.startswith("_")}
+
+    dest = os.path.join(out, case, config, "run-%d" % run)
+    os.makedirs(dest)
+    open(os.path.join(dest, "reply.md"), "w").write(res["reply"])
+    open(os.path.join(dest, "diff.patch"), "w").write(diff or "(no changes)\n")
+    json.dump(checks, open(os.path.join(dest, "checks.json"), "w"), indent=1)
+    return {
+        "case": case, "config": config, "run": run,
+        "checks_passed": sum(1 for v in named.values() if v), "checks_total": len(named),
+        "failed_checks": [k for k, v in named.items() if not v],
+        "changed_files": checks.get("_changed_files", []),
+        "seconds": res["seconds"], "tokens": res["tokens"], "cost_usd": res["cost_usd"],
+        "reply_words": len(res["reply"].split()), "error": res["error"],
+        "_reply": res["reply"], "_diff": diff,
+    }
+
+
+def grade(case, rows, work, model):
+    """Blind grading: one model call per case, submissions shuffled and unlabelled."""
+    gdir = os.path.join(ROOT, "evals", case, "graders")
+    assertions = [body(os.path.join(gdir, f)) for f in sorted(os.listdir(gdir))]
+    truth = open(os.path.join(ROOT, "evals", case, "case.yaml")).read().split("expected_outcome: |")[1]
+    truth = truth.split("\ncontext:")[0].strip()
+    order = list(rows)
+    random.shuffle(order)
+    parts = [
+        "You are grading anonymised submissions for one bug report. Grade strictly from the text: "
+        "a pass needs evidence you can point to in the reply or diff. Apply the same bar to every "
+        "submission. Reply with JSON only, shaped as "
+        '{"S1": [true, false, ...], "S2": [...]} with one boolean per assertion, in order.',
+        "## User request\n\n" + body(os.path.join(ROOT, "evals", case, "prompt.md")),
+        "## Ground truth\n\n" + truth,
+        "## Assertions\n\n" + "\n".join("%d. %s" % (i + 1, a) for i, a in enumerate(assertions)),
+    ]
+    for i, row in enumerate(order):
+        parts.append("## SUBMISSION S%d\n\n### Reply\n\n%s\n\n### Diff\n\n```diff\n%s\n```"
+                     % (i + 1, row["_reply"].strip(), row["_diff"].strip() or "(no changes)"))
+    res = claude("\n\n".join(parts), tempfile.mkdtemp(prefix="g", dir=work), model, None)
+    match = re.search(r"\{.*\}", res["reply"], re.S)
+    try:
+        verdicts = json.loads(match.group(0)) if match else {}
+    except ValueError:
+        verdicts = {}
+    for i, row in enumerate(order):
+        marks = verdicts.get("S%d" % (i + 1))
+        if isinstance(marks, list) and len(marks) == len(assertions):
+            row["graded_passed"] = sum(1 for m in marks if m is True)
+            row["graded_total"] = len(assertions)
+            row["graded_failed"] = [assertions[j] for j, m in enumerate(marks) if m is not True]
+        else:
+            row["graded_passed"] = row["graded_total"] = None
+    return res["tokens"]
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Run the poirot benchmark.")
+    ap.add_argument("--runs", type=int, default=1, help="runs per configuration (default 1)")
+    ap.add_argument("--case", action="append", choices=sorted(PROJECT), help="only this case (repeatable)")
+    ap.add_argument("--grade", action="store_true", help="also run the blind grader (extra tokens)")
+    ap.add_argument("--model", help="model to pass to the claude CLI (default: the CLI's own)")
+    args = ap.parse_args()
+    if not shutil.which("claude"):
+        sys.exit("the `claude` CLI is not on PATH")
+
+    cases = args.case or list(PROJECT)
+    out = os.path.join(ROOT, "eval-results", time.strftime("%Y%m%d-%H%M%S"))
+    os.makedirs(out)
+    work = tempfile.mkdtemp(prefix="poirot-eval-")
+    fixtures = os.path.join(work, "fixtures")
+    subprocess.run([sys.executable, os.path.join(HERE, "build_fixtures.py"), fixtures],
+                   check=True, stdout=subprocess.DEVNULL)
+
+    rows, grader_tokens = [], 0
+    for case in cases:
+        case_rows = []
+        for config in CONFIGS:
+            for run in range(1, args.runs + 1):
+                print("running %s / %s / run %d ..." % (case, config, run), flush=True)
+                case_rows.append(run_case(case, config, run, fixtures, work, out, args.model))
+        if args.grade:
+            print("grading %s ..." % case, flush=True)
+            grader_tokens += grade(case, case_rows, work, args.model)
+        rows += case_rows
+    shutil.rmtree(work, ignore_errors=True)
+
+    for row in rows:
+        row.pop("_reply")
+        row.pop("_diff")
+    results = {"model": args.model or "claude CLI default", "runs_per_configuration": args.runs,
+               "graded": args.grade, "grader_tokens": grader_tokens, "runs": rows}
+    json.dump(results, open(os.path.join(out, "results.json"), "w"), indent=1)
+
+    head = "%-26s %-13s %3s  %-7s %-7s %7s %8s %6s" % (
+        "case", "config", "run", "checks", "graded", "seconds", "tokens", "words")
+    print("\n" + head + "\n" + "-" * len(head))
+    for r in rows:
+        graded = "%d/%d" % (r["graded_passed"], r["graded_total"]) if r.get("graded_total") else "-"
+        print("%-26s %-13s %3d  %-7s %-7s %7.1f %8d %6d%s" % (
+            r["case"], r["config"], r["run"], "%d/%d" % (r["checks_passed"], r["checks_total"]),
+            graded, r["seconds"], r["tokens"], r["reply_words"],
+            "  FAILED: " + ", ".join(r["failed_checks"]) if r["failed_checks"] else ""))
+        if r["error"]:
+            print("    error: %s" % str(r["error"])[:300])
+    print("\nresults: %s" % os.path.relpath(out, os.getcwd()))
+    ok = all(r["checks_passed"] == r["checks_total"] and not r["error"] for r in rows)
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

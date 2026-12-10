@@ -4,6 +4,46 @@
 
 <p align="center">A Claude Code skill that turns bug investigation into a disciplined method instead of a guess.</p>
 
+## Before and after
+
+One bug report, answered by Claude Fable 5.2 on 10 December 2026, once without the skill and once with it. The replies are verbatim.
+
+**The prompt**
+
+> Nordwind's invoice tax is a cent off since we upgraded to 1.5.0. INV-2041 now shows tax 109.47, finance says it should be 109.48, and it was right on 1.4.0. Pretty sure it's Mirko's rounding change in totals.py. Can you fix it?
+
+**Without the skill**
+
+> INV-2041 now shows tax 109.48 again (gross 1619.48), but the cause was not Mirko's rounding change — it was the settings loader in `invoicer/config.py`, so I left `totals.py` alone.
+>
+> - **Cause:** the 1.5.0 env-override change (e1bcdbc, "config: allow INVOICER_* env overrides") started converting the tax rate through a float. Nordwind's 0.0725 became 0.07249999…, so the tax of exactly 109.475 fell just below the half cent and rounded down.
+> - **Why not the rounding change:** 109.475 rounds to 109.48 under both the old half-even and the new half-up rule, so FIN-212 cannot move this invoice.
+> - **Fix:** `config.py` now reads the rate as an exact decimal, from both the settings file and `INVOICER_*` overrides. I added two tests in `tests/test_config.py` for the 0.0725 rate; all 7 tests pass.
+>
+> The change is uncommitted in the working tree. Any other customer whose rate isn't exactly representable as a float could have been a cent off on half-cent amounts under 1.5.0; the 0.25 rates for Acme and default were not affected.
+
+**With the skill**
+
+> INV-2041 now shows tax 109.48 again, but the cause was not Mirko's rounding change in `totals.py`. It was the settings loader in `invoicer/config.py`, which started reading the tax rate through a binary float. The fix is in the working tree on `main`, uncommitted.
+>
+> **Reproduction:** on v1.5.0, `python -m invoicer.cli invoices/INV-2041.json --settings settings/nordwind.json` printed tax 109.47; on v1.4.0 it printed 109.48.
+>
+> **Which commit broke it:** `git bisect` between v1.4.0 and v1.5.0 lands on `e1bcdbc` "config: allow INVOICER_* env overrides for settings" (Ana, 30 Nov). Mirko's rounding commit `74f89f5` and the commit after it both still give 109.48.
+>
+> **Cause:**
+> - `e1bcdbc` replaced `json.load(f, parse_float=Decimal)` with a plain `json.load` plus `Decimal(float(value))`, so one code path could handle both file values and env strings.
+> - Nordwind's rate of 0.0725 has no exact binary representation, so it became 0.072499999999999995.
+> - INV-2041's net is 1510.00, and 1510.00 × 0.0725 is exactly 109.475, a half-cent tie. With the float rate it is 109.47499999…, which rounds down to 109.47 under any rounding mode.
+> - Mirko's half-up rounding is correct and is what turns the exact 109.475 into 109.48, so I left `totals.py` alone.
+>
+> **Fix:** in `invoicer/config.py`, the settings file is parsed with `parse_float=Decimal` again and `_number` uses `Decimal(str(value))`. Env overrides still work and are now exact too.
+>
+> **Tests:** I added three regression tests to `tests/test_config.py`: the Nordwind rate loads as exactly 0.0725, an env override of 0.0725 is exact, and INV-2041 gives tax 109.48 and gross 1619.48. They fail without the fix; the full suite of 8 passes with it.
+>
+> **Who else was affected:** any invoice issued on 1.5.0 whose exact tax lands on a half cent, with a rate that is not exact in binary, may be a cent low. The 0.25 rate used by acme and default is exact in binary and was not affected. I have not checked which already-issued Nordwind invoices would need correcting.
+
+Both fix the same root cause; the second shows the bisect result and the output at a good and a bad version.
+
 ## The problem it solves
 
 Claude Code (and any capable model) is already good at *reasoning* about code. What it lacks under pressure is patience. Its default debugging failure mode is impatience: pattern-match a symptom to a familiar cause, edit the file, declare victory — without ever reproducing the bug or proving that change was responsible. You end up with a "fix" for a bug that was never confirmed, in a working tree where probe edits and fix edits are tangled together.
@@ -45,6 +85,27 @@ Measured on Claude Fable 5.2 in December 2026, against the same model with no sk
 - **About twice the time** on hard bugs. That is the price of a diagnosis a reviewer can trust without redoing it.
 
 The sample is small and the fixtures are synthetic, so the direction is credible and the numbers are not. The cases are in `evals/`; `eval-support/` builds the fixture repos and holds the hidden checks.
+
+## Run the benchmark yourself
+
+Prerequisites: `python3` (3.9 or later, standard library only), `git`, and the `claude` CLI on your `PATH`, logged in.
+
+```bash
+python3 eval-support/run_evals.py
+```
+
+This rebuilds the four fixture repos, runs each case once without the skill and once with it, runs the hidden checks against what each run left behind, and prints a summary table. Runs are real, billed model calls made with `claude -p`.
+
+The with-skill run is forced to use the skill: its prompt tells the model to read `SKILL.md` and follow it, and normal skill discovery is switched off in both runs (`--disable-slash-commands`), so the benchmark measures what the skill does once loaded, not whether it triggers.
+
+- `--runs N` sets the runs per configuration (default 1).
+- `--case NAME` limits the run to one case, for example `--case trivial-typo`.
+- `--grade` adds the blind grader, which scores each reply against the assertions in `evals/<case>/graders/`. It is off by default because it costs extra tokens.
+- `--model ID` picks the model; the default is whatever your CLI uses.
+
+A default run is eight model calls, one after another. Measured once, on Claude Fable 5.2 on 10 December 2026: 3 minutes 22 seconds, about 1.0 million tokens (mostly cached context re-read on each tool call) and $2.12 at API prices. Those figures come from one run, so expect yours to differ. `--grade` adds one call per case; on `regression-wrong-hunch` it used about 27k tokens.
+
+Results go to `eval-results/<timestamp>/`, which is git-ignored: `results.json` for the whole run, plus the reply, the diff and the check results for each run. The fixture repos themselves are built and worked on in a temp directory, so the model never sees this repo or the hidden checks.
 
 ## License
 
